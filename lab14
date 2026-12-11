@@ -1,0 +1,143 @@
+import re
+INPUT_FILE = 'input.txt'
+WORD_PATTERN = re.compile('[A-Za-zА-Яа-яЁё]+')
+
+def read_words(filename):
+    with open(filename, 'r', encoding='utf-8') as source:
+        for line in source:
+            for word in WORD_PATTERN.findall(line.casefold()):
+                yield word
+
+def hash_word(word, capacity):
+    hash_value = 0
+    for symbol in word:
+        hash_value = (hash_value * 31 + ord(symbol)) % capacity
+    return hash_value
+
+def is_prime(number):
+    if number < 2:
+        return False
+    divisor = 2
+    while divisor * divisor <= number:
+        if number % divisor == 0:
+            return False
+        divisor += 1
+    return True
+
+def next_prime(number):
+    candidate = max(2, number)
+    while not is_prime(candidate):
+        candidate += 1
+    return candidate
+
+class Node:
+
+    def __init__(self, word, count=1, next_node=None):
+        self.word = word
+        self.count = count
+        self.next = next_node
+
+class ChainedHashTable:
+    MAX_LOAD_FACTOR = 1.0
+
+    def __init__(self, capacity=11):
+        self.capacity = next_prime(capacity)
+        self.buckets = [None] * self.capacity
+        self.size = 0
+
+    def _insert_existing(self, word, count):
+        index = hash_word(word, self.capacity)
+        self.buckets[index] = Node(word, count, self.buckets[index])
+        self.size += 1
+
+    def _resize(self):
+        old_buckets = self.buckets
+        self.capacity = next_prime(self.capacity * 2)
+        self.buckets = [None] * self.capacity
+        self.size = 0
+        for head in old_buckets:
+            current = head
+            while current is not None:
+                self._insert_existing(current.word, current.count)
+                current = current.next
+
+    def insert(self, word):
+        index = hash_word(word, self.capacity)
+        current = self.buckets[index]
+        while current is not None:
+            if current.word == word:
+                current.count += 1
+                return
+            current = current.next
+        self.buckets[index] = Node(word, 1, self.buckets[index])
+        self.size += 1
+        if self.size / self.capacity > self.MAX_LOAD_FACTOR:
+            self._resize()
+
+    def find(self, word):
+        index = hash_word(word, self.capacity)
+        current = self.buckets[index]
+        while current is not None:
+            if current.word == word:
+                return current.count
+            current = current.next
+        return None
+
+def main():
+    table = ChainedHashTable()
+    total_words = 0
+    for word in read_words(INPUT_FILE):
+        table.insert(word)
+        total_words += 1
+    output_file = 'result_lab14.txt'
+    with open(output_file, 'w', encoding='utf-8') as result:
+        result.write('ЛАБОРАТОРНАЯ №14. МЕТОД ЦЕПОЧЕК\n')
+        result.write(f'Всего слов: {total_words}\n')
+        result.write(f'Различных ключей: {table.size}\n')
+        result.write(f'Размер таблицы: {table.capacity}\n')
+        result.write(f'Коэффициент заполнения: {table.size / table.capacity:.3f}\n\n')
+        for index, head in enumerate(table.buckets):
+            result.write(f'{index}: ')
+            current = head
+            if current is None:
+                result.write('ПУСТО\n')
+                continue
+            while current is not None:
+                result.write(f'{current.word}({current.count})')
+                current = current.next
+                if current is not None:
+                    result.write(' -> ')
+            result.write(' -> NULL\n')
+    print('Хеш-таблица записана в файл', output_file)
+
+# --- ПРИМЕРЫ ЗАПУСКА ---
+
+# Пример 1: Вставка слов, коллизия в цепочке и метод find()
+table1 = ChainedHashTable()
+for word in ['кот', 'дом', 'лес', 'кот', 'ночь']:
+    table1.insert(word)
+
+print('Пример 1:')
+print('Размер таблицы:', table1.capacity)
+print('Уникальных слов:', table1.size)
+print('Сколько раз встретилось "кот":', table1.find('кот'))
+print('Сколько раз встретилось "собака":', table1.find('собака'))
+print()
+
+# Пример 2: Проверка расширения при пороге MAX_LOAD_FACTOR = 1.0 (capacity=3)
+table2 = ChainedHashTable(3)
+print('Пример 2 (стартовый capacity):', table2.capacity)
+for word in ['один', 'два', 'три', 'четыре']:
+    table2.insert(word)
+    print(f'После "{word}": size={table2.size}, capacity={table2.capacity}')
+print()
+
+# Пример 3: Работа вашей функции main() с файлами input.txt и result_lab14.txt
+print('Пример 3:')
+with open(INPUT_FILE, 'w', encoding='utf-8') as f:
+    f.write('Кот и пёс. Кот спит, а пёс бежит! Лес и ночь.')
+
+main()
+
+with open('result_lab14.txt', 'r', encoding='utf-8') as f:
+    print(f.read())
