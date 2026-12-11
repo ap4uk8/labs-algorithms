@@ -1,0 +1,212 @@
+import os
+import math
+import shutil
+import tempfile
+from itertools import islice
+from pathlib import Path
+
+
+def sort_key(number):
+    return abs(number), -number
+
+
+def format_number(number):
+    value = repr(number)
+    return value[:-2] if value.endswith('.0') else value
+
+
+def merge_sort(numbers):
+    array = numbers.copy()
+    buffer = [0.0] * len(array)
+    width = 1
+    while width < len(array):
+        for start in range(0, len(array), 2 * width):
+            middle = min(start + width, len(array))
+            end = min(start + 2 * width, len(array))
+            left, right, target = start, middle, start
+            while left < middle and right < end:
+                if sort_key(array[left]) <= sort_key(array[right]):
+                    buffer[target] = array[left]
+                    left += 1
+                else:
+                    buffer[target] = array[right]
+                    right += 1
+                target += 1
+            while left < middle:
+                buffer[target] = array[left]
+                target += 1
+                left += 1
+            while right < end:
+                buffer[target] = array[right]
+                target += 1
+                right += 1
+        array, buffer = buffer, array
+        width *= 2
+    return array
+
+
+def read_numbers(path):
+    with open(path, 'r', encoding='utf-8-sig') as source:
+        remainder = ''
+        while True:
+            block = source.read(65536)
+            if not block:
+                break
+            data = remainder + block
+            boundary = len(data) - 1
+            while boundary >= 0 and not (data[boundary].isspace() or data[boundary] == ';'):
+                boundary -= 1
+            if boundary < 0:
+                remainder = data
+                continue
+            for token in data[:boundary + 1].replace(';', ' ').split():
+                number = float(token.replace(',', '.'))
+                if not math.isfinite(number):
+                    raise ValueError('Допускаются только конечные числа.')
+                yield number
+            remainder = data[boundary + 1:]
+        if remainder.strip():
+            number = float(remainder.replace(',', '.'))
+            if not math.isfinite(number):
+                raise ValueError('Допускаются только конечные числа.')
+            yield number
+
+
+def fibonacci_capacities(run_count):
+    first, second = 1, 1
+    while first + second < run_count:
+        first, second = first + second, first
+    return first, second
+
+
+def next_run_value(file):
+    line = file.readline()
+    if not line:
+        raise ValueError('Временный файл повреждён: отсутствует конец серии.')
+    if line.strip() == '#':
+        return None
+    return float(line)
+
+
+def merge_run(first, second, destination):
+    left = next_run_value(first)
+    right = next_run_value(second)
+    while left is not None or right is not None:
+        if right is None or (left is not None and sort_key(left) <= sort_key(right)):
+            destination.write(repr(left) + '\n')
+            left = next_run_value(first)
+        else:
+            destination.write(repr(right) + '\n')
+            right = next_run_value(second)
+    destination.write('#\n')
+
+
+def write_initial_runs(source, paths, run_count, capacities, chunk_size):
+    first_real = min(run_count, capacities[0])
+    second_real = run_count - first_real
+    real_counts = [first_real, second_real]
+    numbers = iter(read_numbers(source))
+    with open(paths[0], 'w', encoding='utf-8') as first, open(paths[1], 'w', encoding='utf-8') as second:
+        for file, capacity, real_count in zip((first, second), capacities, real_counts):
+            for _ in range(capacity - real_count):
+                file.write('#\n')
+            for _ in range(real_count):
+                chunk = list(islice(numbers, chunk_size))
+                if not chunk:
+                    raise ValueError('Входной файл изменился во время чтения.')
+                for number in merge_sort(chunk):
+                    file.write(repr(number) + '\n')
+                file.write('#\n')
+    paths[2].write_text('', encoding='utf-8')
+
+
+def merge_phase(paths, counts, directory):
+    output = counts.index(0)
+    inputs = [index for index in range(3) if index != output]
+    first, second = inputs
+    merged_count = min(counts[first], counts[second])
+    temporary = {}
+
+    with open(paths[first], 'r', encoding='utf-8') as left, \
+         open(paths[second], 'r', encoding='utf-8') as right, \
+         open(paths[output], 'w', encoding='utf-8') as destination:
+        for _ in range(merged_count):
+            merge_run(left, right, destination)
+        for index, file in ((first, left), (second, right)):
+            if counts[index] > merged_count:
+                remainder_path = directory / f'remainder_{index}.txt'
+                with open(remainder_path, 'w', encoding='utf-8') as remainder:
+                    shutil.copyfileobj(file, remainder)
+                temporary[index] = remainder_path
+
+    for index in inputs:
+        if index in temporary:
+            os.replace(temporary[index], paths[index])
+        else:
+            paths[index].write_text('', encoding='utf-8')
+        counts[index] -= merged_count
+    counts[output] = merged_count
+
+
+def polyphase_sort(source, destination, chunk_size=128):
+    source = Path(source)
+    destination = Path(destination)
+    if chunk_size < 1:
+        raise ValueError('Размер блока должен быть положительным.')
+    count = sum(1 for _ in read_numbers(source))
+    run_count = (count + chunk_size - 1) // chunk_size
+    if run_count == 0:
+        destination.write_text('', encoding='utf-8')
+        return {'numbers': 0, 'runs': 0, 'phases': 0}
+
+    capacities = fibonacci_capacities(run_count)
+    with tempfile.TemporaryDirectory(prefix='polyphase_') as directory_name:
+        directory = Path(directory_name)
+        paths = [directory / f'tape_{index}.txt' for index in range(3)]
+        write_initial_runs(source, paths, run_count, capacities, chunk_size)
+        counts = [capacities[0], capacities[1], 0]
+        phases = 0
+        while sum(counts) > 1:
+            merge_phase(paths, counts, directory)
+            phases += 1
+
+        final_tape = paths[counts.index(1)]
+        with open(final_tape, 'r', encoding='utf-8') as tape, \
+             open(destination, 'w', encoding='utf-8') as result:
+            first_item = True
+            for line in tape:
+                if line.strip() == '#':
+                    continue
+                if not first_item:
+                    result.write(' ')
+                result.write(format_number(float(line)))
+                first_item = False
+            result.write('\n')
+    return {'numbers': count, 'runs': run_count, 'phases': phases}
+
+
+# --- ПРИМЕРЫ ЗАПУСКА ---
+
+# Пример 1: Проверка правила сортировки sort_key (по модулю, при равенстве положительное раньше)
+print('Пример 1 (внутренняя сортировка merge_sort):')
+sample_list = [-5, 2, 0, -2, 5, -1, 1.5]
+print('Было:', sample_list)
+print('Стало:', merge_sort(sample_list))
+print()
+
+# Пример 2: Многофазная сортировка с маленьким chunk_size = 2 (чтобы сработало слияние по Фибоначчи)
+print('Пример 2 (многофазная сортировка файла, chunk_size=2):')
+Path('numbers.txt').write_text('-10 4 0 -4 10 2 -2 7; 1,5 -1,5', encoding='utf-8')
+
+stats = polyphase_sort('numbers.txt', 'sorted_numbers.txt', chunk_size=2)
+print('Статистика:', stats)
+print('Содержимое sorted_numbers.txt:', Path('sorted_numbers.txt').read_text(encoding='utf-8').strip())
+print()
+
+# Пример 3: Идеальное число серий Фибоначчи (chunk_size=1 для 5 чисел -> 5 серий = 3 + 2)
+print('Пример 3 (5 чисел при chunk_size=1 -> ровно 3 и 2 серии):')
+Path('numbers.txt').write_text('9 -3 3 0 -9', encoding='utf-8')
+
+stats3 = polyphase_sort('numbers.txt', 'sorted_numbers.txt', chunk_size=1)
+print('Статистика:', stats3)
+print('Содержимое sorted_numbers.txt:', Path('sorted_numbers.txt').read_text(encoding='utf-8').strip())
