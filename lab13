@@ -1,0 +1,106 @@
+import re
+INPUT_FILE = 'input.txt'
+WORD_PATTERN = re.compile('[A-Za-zА-Яа-яЁё]+')
+
+def read_words(filename):
+    with open(filename, 'r', encoding='utf-8') as source:
+        for line in source:
+            for word in WORD_PATTERN.findall(line.casefold()):
+                yield word
+
+def hash_word(word, capacity):
+    hash_value = 0
+    for symbol in word:
+        hash_value = (hash_value * 31 + ord(symbol)) % capacity
+    return hash_value
+
+def is_prime(number):
+    if number < 2:
+        return False
+    divisor = 2
+    while divisor * divisor <= number:
+        if number % divisor == 0:
+            return False
+        divisor += 1
+    return True
+
+def next_prime(number):
+    candidate = max(2, number)
+    while not is_prime(candidate):
+        candidate += 1
+    return candidate
+
+class LinearProbingHashTable:
+    MAX_LOAD_FACTOR = 0.65
+
+    def __init__(self, capacity=11):
+        self.capacity = next_prime(capacity)
+        self.slots = [None] * self.capacity
+        self.size = 0
+
+    def _insert_existing(self, word, count):
+        index = hash_word(word, self.capacity)
+        while self.slots[index] is not None:
+            index = (index + 1) % self.capacity
+        self.slots[index] = [word, count]
+        self.size += 1
+
+    def _resize(self):
+        old_slots = self.slots
+        self.capacity = next_prime(self.capacity * 2)
+        self.slots = [None] * self.capacity
+        self.size = 0
+        for entry in old_slots:
+            if entry is not None:
+                self._insert_existing(entry[0], entry[1])
+
+    def insert(self, word):
+        while True:
+            index = hash_word(word, self.capacity)
+            for _ in range(self.capacity):
+                entry = self.slots[index]
+                if entry is None:
+                    if (self.size + 1) / self.capacity > self.MAX_LOAD_FACTOR:
+                        self._resize()
+                        break
+                    self.slots[index] = [word, 1]
+                    self.size += 1
+                    return
+                if entry[0] == word:
+                    entry[1] += 1
+                    return
+                index = (index + 1) % self.capacity
+
+# --- ПРИМЕРЫ ЗАПУСКА ---
+
+# Пример 1: Вставка списка слов и подсчёт повторов (размер по умолчанию = 11)
+table1 = LinearProbingHashTable()
+for word in ['кот', 'дом', 'кот', 'лес', 'кот', 'дом']:
+    table1.insert(word)
+
+print('Пример 1:')
+print('Размер таблицы:', table1.capacity)
+print('Уникальных слов:', table1.size)
+print('Все ячейки:', table1.slots)
+print()
+
+# Пример 2: Проверка расширения таблицы (начинаем с capacity=4 -> станет 5, при 4-м слове расширится до 11)
+table2 = LinearProbingHashTable(4)
+print('Пример 2 (стартовый capacity):', table2.capacity)
+for word in ['один', 'два', 'три', 'четыре', 'пять']:
+    table2.insert(word)
+    print(f'После "{word}": size={table2.size}, capacity={table2.capacity}')
+print()
+
+# Пример 3: Чтение из файла INPUT_FILE ('input.txt')
+with open(INPUT_FILE, 'w', encoding='utf-8') as f:
+    f.write('Кот и пёс. Кот спит, а пёс бежит!')
+
+table3 = LinearProbingHashTable()
+for word in read_words(INPUT_FILE):
+    table3.insert(word)
+
+print('Пример 3 (из файла input.txt):')
+for entry in table3.slots:
+    if entry is not None:
+        print(entry)
