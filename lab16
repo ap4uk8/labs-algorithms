@@ -1,0 +1,182 @@
+import math
+
+
+def sort_key(number):
+    return abs(number), -number
+
+
+def parse_numbers(text):
+    numbers = []
+    for token in text.replace(';', ' ').split():
+        number = float(token.replace(',', '.'))
+        if not math.isfinite(number):
+            raise ValueError('Допускаются только конечные числа.')
+        numbers.append(number)
+    return numbers
+
+
+def format_number(number):
+    value = repr(number)
+    return value[:-2] if value.endswith('.0') else value
+
+
+def format_numbers(numbers):
+    return ' '.join(format_number(number) for number in numbers) or '(пусто)'
+
+
+def run_list_app(list_type):
+    try:
+        numbers = parse_numbers(input('Введите вещественные числа через пробел: '))
+        linked_list = list_type()
+        for number in numbers:
+            linked_list.append(number)
+        print('Исходный список:', format_numbers(linked_list.to_list()))
+        linked_list.sort()
+        print('После сортировки:', format_numbers(linked_list.to_list()))
+    except (ValueError, OverflowError) as error:
+        print('Ошибка:', error)
+        return
+
+    while True:
+        print('\n1 - добавить, 2 - удалить, 3 - сортировать, 4 - показать, 0 - выход', end='')
+        if hasattr(linked_list, 'to_reverse_list'):
+            print(', 5 - показать с конца', end='')
+        try:
+            action = input('\nКоманда: ').strip()
+        except EOFError:
+            return
+        if action == '0':
+            return
+        if action == '1':
+            try:
+                values = parse_numbers(input('Добавляемое число: '))
+                if len(values) != 1:
+                    raise ValueError('Нужно указать ровно одно число.')
+                linked_list.append(values[0])
+                print('Список:', format_numbers(linked_list.to_list()))
+            except (ValueError, OverflowError) as error:
+                print('Ошибка:', error)
+        elif action == '2':
+            try:
+                values = parse_numbers(input('Какое число удалить: '))
+                if len(values) != 1:
+                    raise ValueError('Нужно указать ровно одно число.')
+                deleted = linked_list.remove(values[0])
+                print('Удалено.' if deleted else 'Число не найдено.')
+                print('Список:', format_numbers(linked_list.to_list()))
+            except (ValueError, OverflowError) as error:
+                print('Ошибка:', error)
+        elif action == '3':
+            linked_list.sort()
+            print('После сортировки:', format_numbers(linked_list.to_list()))
+        elif action == '4':
+            print('Список:', format_numbers(linked_list.to_list()))
+        elif action == '5' and hasattr(linked_list, 'to_reverse_list'):
+            print('С конца:', format_numbers(linked_list.to_reverse_list()))
+        else:
+            print('Неизвестная команда.')
+
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Node:
+    value: float
+    prev: 'Node | None' = None
+    next: 'Node | None' = None
+
+
+def merge(first, second):
+    dummy = Node(0.0)
+    tail = dummy
+    while first is not None or second is not None:
+        if second is None or (first is not None and sort_key(first.value) <= sort_key(second.value)):
+            node = first
+            first = first.next
+        else:
+            node = second
+            second = second.next
+        tail.next = node
+        node.prev = None if tail is dummy else tail
+        tail = node
+    tail.next = None
+    return dummy.next
+
+
+def merge_sort_nodes(head):
+    if head is None or head.next is None:
+        return head
+    slow, fast = head, head.next
+    while fast is not None and fast.next is not None:
+        slow = slow.next
+        fast = fast.next.next
+    second = slow.next
+    slow.next = None
+    second.prev = None
+    return merge(merge_sort_nodes(head), merge_sort_nodes(second))
+
+
+class DoublyLinkedList:
+    def __init__(self):
+        self.head = None
+        self.tail = None
+        self.length = 0
+
+    def append(self, number):
+        node = Node(number, self.tail)
+        if self.tail is None:
+            self.head = node
+        else:
+            self.tail.next = node
+        self.tail = node
+        self.length += 1
+
+    def remove(self, number):
+        current = self.head
+        while current is not None:
+            if current.value == number:
+                if current.prev is None:
+                    self.head = current.next
+                else:
+                    current.prev.next = current.next
+                if current.next is None:
+                    self.tail = current.prev
+                else:
+                    current.next.prev = current.prev
+                self.length -= 1
+                return True
+            current = current.next
+        return False
+
+    def to_list(self):
+        result = []
+        current = self.head
+        while current is not None:
+            result.append(current.value)
+            current = current.next
+        return result
+
+    def to_reverse_list(self):
+        result = []
+        current = self.tail
+        while current is not None:
+            result.append(current.value)
+            current = current.prev
+        return result
+
+    def sort(self):
+        self.head = merge_sort_nodes(self.head)
+        self.tail = None
+        current = self.head
+        while current is not None:
+            self.tail = current
+            current = current.next
+
+
+def main():
+    run_list_app(DoublyLinkedList)
+
+
+if __name__ == '__main__':
+    main()
